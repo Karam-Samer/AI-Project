@@ -1,13 +1,3 @@
-"""Fitness function for the Sudoku Genetic Algorithm.
-
-Fitness = number of conflicts in the board.
-Lower is better. 0 means the board is a correct solution.
-
-In our chromosome every row already has the numbers 1..N once,
-so the row conflicts are always 0. We still count them so the function
-works for any board.
-"""
-
 from core.board import SUBGRID_SIZES
 
 

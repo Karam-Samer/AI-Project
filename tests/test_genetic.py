@@ -1,7 +1,3 @@
-"""Tests for the Genetic Algorithm.
-Run from the project root:  python -m pytest tests/test_genetic.py -v
-"""
-
 import random
 
 from algorithms.fitness import (
