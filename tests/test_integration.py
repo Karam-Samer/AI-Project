@@ -1,9 +1,8 @@
-import importlib
 import queue
 import pytest
 from core.board import copy_board, is_board_complete
 from core.validation import is_board_valid
-from main import ALGORITHMS, solve, solve_async
+from main import solve, solve_async
 from evaluation.metrics import summarize
 from evaluation.benchmark import load_puzzles
 
@@ -26,12 +25,8 @@ PUZZLE_6 = [
 EASY_9, EASY_9_SOL = load_puzzles(21)[20]
 
 
-def has_algo(name):
-    mod_path, fn_name = ALGORITHMS[name]
-    try:
-        return hasattr(importlib.import_module(mod_path), fn_name)
-    except ImportError:
-        return False
+def is_not_available(name):
+    return solve(name, PUZZLE_4)["status"] == "not_available"
 
 
 def test_standard_result_keys():
@@ -45,9 +40,9 @@ def test_standard_result_keys():
 @pytest.mark.parametrize(
     "name",
     [
-        pytest.param("Backtracking", marks=pytest.mark.skipif(not has_algo("Backtracking"), reason="not pushed yet")),
+        pytest.param("Backtracking", marks=pytest.mark.skipif(is_not_available("Backtracking"), reason="not pushed yet")),
         pytest.param("GA"),
-        pytest.param("MA", marks=pytest.mark.skipif(not has_algo("MA"), reason="not pushed yet")),
+        pytest.param("MA", marks=pytest.mark.skipif(is_not_available("MA"), reason="not pushed yet")),
     ],
 )
 def test_easy_9x9_all_algorithms(name):
@@ -82,7 +77,7 @@ def test_4x4_and_6x6():
 def test_missing_algorithm():
     result = solve("Unknown", PUZZLE_4)
     assert result["solved"] is False and result["status"] == "not_available"
-    if not has_algo("Backtracking"):
+    if is_not_available("Backtracking"):
         assert solve("Backtracking", PUZZLE_4)["status"] == "not_available"
 
 

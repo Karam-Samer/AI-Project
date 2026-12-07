@@ -90,7 +90,7 @@ def main():
         gui = importlib.import_module("gui.gui")
         run = getattr(gui, "run", None) or getattr(gui, "main")
         run()
-    except (ImportError, AttributeError):
+    except (ImportError, AttributeError, NotImplementedError):
         print("GUI not available yet, running benchmark instead.")
         from evaluation.benchmark import main as run_benchmark
         run_benchmark()
