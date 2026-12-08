@@ -4,7 +4,7 @@ from core.board import copy_board, is_board_complete
 from core.validation import is_board_valid
 
 ALGORITHMS = {
-    "Backtracking": ("algorithms.backtracking", "backtracking"),
+    "Backtracking": ("algorithms.backtracking", "solve_backtracking"),
     "GA": ("algorithms.genetic_algorithm", "genetic_algorithm"),
     "MA": ("algorithms.memetic_algorithm", "memetic_algorithm"),
 }

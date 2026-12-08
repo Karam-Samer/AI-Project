@@ -16,8 +16,21 @@ def summarize(results):
             "backtracks": None,
             "generations": None,
             "fitness_evaluations": None,
+            "failures": [],
         }
     solved = sum(1 for r in results if r.get("solved"))
+    failures = []
+    for idx, r in enumerate(results, 1):
+        if not r.get("solved"):
+            m = r.get("metrics") or {}
+            failures.append({
+                "run": idx,
+                "status": r.get("status") or "unknown",
+                "error": r.get("error"),
+                "execution_time": r.get("execution_time"),
+                "iterations": r.get("iterations"),
+                "best_fitness": m.get("best_fitness"),
+            })
     return {
         "runs": runs,
         "success_rate": (solved / runs) * 100,
@@ -26,6 +39,7 @@ def summarize(results):
         "backtracks": avg([(r.get("metrics") or {}).get("backtracks") for r in results]),
         "generations": avg([(r.get("metrics") or {}).get("generations") for r in results]),
         "fitness_evaluations": avg([(r.get("metrics") or {}).get("fitness_evaluations") for r in results]),
+        "failures": failures,
     }
 
 
@@ -66,3 +80,26 @@ def format_table(rows):
         if idx == 0:
             lines.append("-+-".join("-" * w for w in widths))
     return "\n".join(lines)
+
+
+def format_failures(rows):
+    items = rows.items() if isinstance(rows, dict) else [(r.get("algorithm", ""), r) for r in rows]
+    lines = []
+    for name, s in items:
+        if not s:
+            continue
+        for f in s.get("failures", []):
+            parts = []
+            if f.get("execution_time") is not None:
+                parts.append(f"time={f['execution_time']:.2f}s")
+            if f.get("iterations") is not None:
+                parts.append(f"iterations={f['iterations']}")
+            if f.get("best_fitness") is not None:
+                parts.append(f"best_fitness={f['best_fitness']}")
+            if f.get("error"):
+                parts.append(f"error={f['error']}")
+            extra = f" ({', '.join(parts)})" if parts else ""
+            lines.append(f"  {name} - puzzle #{f['run']}: {f['status']}{extra}")
+    if not lines:
+        return ""
+    return "Failures:\n" + "\n".join(lines)
