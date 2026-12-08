@@ -1,5 +1,6 @@
 import csv
 import os
+import random
 import struct
 import sys
 import zlib
@@ -100,7 +101,7 @@ def parse_board(text, size=9):
     return [[int(text[r * size + c]) for c in range(size)] for r in range(size)]
 
 
-def load_puzzles(n=20, size=9):
+def load_puzzles(n=20, size=9, shuffle=False):
     path = SAMPLE_PATHS[size]
     if not os.path.exists(path):
         if size == 4:
@@ -109,20 +110,17 @@ def load_puzzles(n=20, size=9):
             prepare_6x6(path, max(1500, n))
         else:
             download_sample(path, max(2000, n))
-    puzzles = []
     with open(path, "r", encoding="utf-8") as f:
-        for row in csv.DictReader(f):
-            puzzles.append((parse_board(row["puzzle"], size), parse_board(row["solution"], size)))
-            if len(puzzles) >= n:
-                break
-    if len(puzzles) < n and size == 9:
+        rows = list(csv.DictReader(f))
+    if len(rows) < n and size == 9:
         download_sample(path, max(2000, n))
-        return load_puzzles(n, size=size)
-    return puzzles
+        return load_puzzles(n, size=size, shuffle=shuffle)
+    chosen = random.SystemRandom().sample(rows, min(n, len(rows))) if shuffle else rows[:n]
+    return [(parse_board(row["puzzle"], size), parse_board(row["solution"], size)) for row in chosen]
 
 
 def run_benchmark(names, n=10, time_limit=10, size=9):
-    puzzles = load_puzzles(n, size=size)
+    puzzles = load_puzzles(n, size=size, shuffle=True)
     summaries = {}
     for name in names:
         results = []
