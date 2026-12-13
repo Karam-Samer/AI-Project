@@ -1,16 +1,8 @@
-# # Python
-# __pycache__/
-# *.py[cod]
-# .pytest_cache/
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
 
-# # Virtual environments
-# venv/
-# .venv/
-# env/
-
-# # Editors
-# .idea/
-# .vscode/
-
-# # Generated figures
-# ga_figures/
+# Editors
+.vscode/
+    
