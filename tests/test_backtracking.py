@@ -32,7 +32,6 @@ PUZZLE_9 = [
 
 SOLVED_4 = [[1, 2, 3, 4], [3, 4, 1, 2], [2, 1, 4, 3], [4, 3, 2, 1]]
 
-# valid-looking givens but cell (0,3) has no possible number
 UNSOLVABLE_4 = [
     [1, 2, 3, 0],
     [0, 0, 0, 4],
@@ -46,7 +45,6 @@ def check_solution(puzzle, result):
     assert result["solved"] is True
     assert is_board_complete(sol)
     assert is_board_valid(sol)
-    # given clues must be unchanged
     for r in range(len(puzzle)):
         for c in range(len(puzzle)):
             if puzzle[r][c] != 0:
@@ -98,14 +96,14 @@ def test_invalid_puzzle_conflict():
     board[0][3] = 1
     result = solve_backtracking(board)
     assert result["solved"] is False
-    assert result["status"] == "invalid"
+    assert result["status"] == "invalid_puzzle"
     assert result["iterations"] == 0
 
 
 def test_invalid_puzzle_bad_size():
     result = solve_backtracking([[0, 0], [0, 0]])
     assert result["solved"] is False
-    assert result["status"] == "invalid"
+    assert result["status"] == "invalid_puzzle"
 
 
 def test_input_board_not_modified():

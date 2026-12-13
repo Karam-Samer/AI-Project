@@ -1,8 +1,5 @@
-
-# Supported Sudoku sizes
 SUPPORTED_SIZES = [4, 6, 9]
 
-# Subgrid dimensions for each Sudoku size
 SUBGRID_SIZES = {
     4: (2, 2),
     6: (2, 3),

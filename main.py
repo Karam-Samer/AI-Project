@@ -1,12 +1,14 @@
-import importlib
 import threading
+from algorithms.backtracking import solve_backtracking
+from algorithms.genetic_algorithm import genetic_algorithm
+from algorithms.memetic_algorithm import memetic_algorithm
 from core.board import copy_board, is_board_complete
 from core.validation import is_board_valid
 
 ALGORITHMS = {
-    "Backtracking": ("algorithms.backtracking", "solve_backtracking"),
-    "GA": ("algorithms.genetic_algorithm", "genetic_algorithm"),
-    "MA": ("algorithms.memetic_algorithm", "memetic_algorithm"),
+    "Backtracking": solve_backtracking,
+    "GA": genetic_algorithm,
+    "MA": memetic_algorithm,
 }
 
 
@@ -47,12 +49,7 @@ def is_valid_solution(puzzle, solution):
 def solve(name, board, record_steps=False, time_limit=None, **kwargs):
     if name not in ALGORITHMS:
         return make_result("not_available")
-    mod_path, fn_name = ALGORITHMS[name]
-    try:
-        module = importlib.import_module(mod_path)
-        fn = getattr(module, fn_name)
-    except (ImportError, AttributeError):
-        return make_result("not_available")
+    fn = ALGORITHMS[name]
 
     puzzle = copy_board(board)
     if not is_board_valid(copy_board(puzzle)):
@@ -60,7 +57,7 @@ def solve(name, board, record_steps=False, time_limit=None, **kwargs):
 
     try:
         result = fn(copy_board(puzzle), record_steps=record_steps, time_limit=time_limit, **kwargs)
-    except Exception as e:
+    except (ValueError, TypeError, KeyError, IndexError) as e:
         return make_result("error", str(e))
 
     for key in ("solved", "solution", "steps", "execution_time", "iterations"):
@@ -86,14 +83,8 @@ def solve_async(name, board, queue, record_steps=True, time_limit=None, **kwargs
 
 
 def main():
-    try:
-        gui = importlib.import_module("gui.gui")
-        run = getattr(gui, "run", None) or getattr(gui, "main")
-        run()
-    except (ImportError, AttributeError, NotImplementedError):
-        print("GUI not available yet, running benchmark instead.")
-        from evaluation.benchmark import main as run_benchmark
-        run_benchmark()
+    from gui.gui import run
+    run()
 
 
 if __name__ == "__main__":

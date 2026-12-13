@@ -52,7 +52,7 @@ class TestLocalSearch(unittest.TestCase):
             self.assertLessEqual(after, before)
             self.assertEqual(after, calculate_fitness(ind))
             self.assertTrue(keeps_givens(PUZZLE_9, ind))
-            for row in ind:  # rows still contain each number once
+            for row in ind:
                 self.assertEqual(sorted(row), list(range(1, 10)))
 
 
@@ -92,7 +92,6 @@ class TestMemetic(unittest.TestCase):
 
 
 def compare(puzzle, name, runs=5, time_limit=20):
-    """GA vs MA on the same puzzle, same seeds."""
     print(f"\n=== {name} ===")
     print(f"{'algo':<6}{'solved':<8}{'generations':<13}{'evaluations':<13}{'time(s)':<9}{'best fitness'}")
     for label, fn in (("GA", genetic_algorithm), ("MA", memetic_algorithm)):

@@ -2,7 +2,6 @@ from core.board import SUBGRID_SIZES
 
 
 def count_missing(numbers, size):
-    """How many numbers from 1..size are missing (a duplicate means a missing number)."""
     return size - len(set(numbers))
 
 
@@ -38,5 +37,4 @@ def box_conflicts(board):
 
 
 def calculate_fitness(board):
-    """Total number of conflicts (rows + columns + boxes). 0 = solved."""
     return row_conflicts(board) + column_conflicts(board) + box_conflicts(board)

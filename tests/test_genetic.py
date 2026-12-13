@@ -45,15 +45,12 @@ SOLVED_4 = [
 
 
 def check_solution(puzzle, solution):
-    """The solution must have fitness 0 and keep every given number."""
     assert calculate_fitness(solution) == 0
     for r in range(len(puzzle)):
         for c in range(len(puzzle)):
             if puzzle[r][c] != 0:
                 assert solution[r][c] == puzzle[r][c]
 
-
-# ---------------- fitness tests ----------------
 
 def test_fitness_of_solved_board_is_zero():
     assert calculate_fitness(SOLVED_4) == 0
@@ -81,8 +78,6 @@ def test_fitness_counts_row_conflicts():
     board[0][0] = 2
     assert row_conflicts(board) > 0
 
-
-# ---------------- operator tests ----------------
 
 def check_rows_and_fixed(individual, puzzle, fixed):
     size = len(puzzle)
@@ -119,8 +114,6 @@ def test_select_parent_prefers_better_individual():
         assert select_parent(population, fitness_list, 2) == "good"
 
 
-# ---------------- algorithm tests ----------------
-
 def test_solve_4x4():
     result = genetic_algorithm(PUZZLE_4, seed=0)
     assert result["solved"] is True
@@ -135,7 +128,6 @@ def test_solve_6x6():
 
 
 def test_solve_9x9_easy():
-    # The GA is random, so we try a few seeds and need at least one success.
     solved_results = []
     for seed in range(3):
         result = genetic_algorithm(PUZZLE_9, seed=seed, time_limit=20)
@@ -165,7 +157,6 @@ def test_result_format():
 
 
 def test_best_fitness_does_not_get_worse():
-    # without restart, the best fitness can only go down or stay the same (elitism)
     result = genetic_algorithm(PUZZLE_6, settings={"restart_after": 0}, seed=5)
     history = result["metrics"]["best_fitness_history"]
     for i in range(len(history) - 1):
@@ -188,7 +179,7 @@ def test_stops_at_max_generations():
     assert result["solved"] is False
     assert result["status"] == "max_generations"
     assert result["iterations"] == 2
-    assert result["solution"] is not None  # best board found so far
+    assert result["solution"] is not None
 
 
 def test_stops_at_time_limit():

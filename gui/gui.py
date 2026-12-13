@@ -1,7 +1,5 @@
-# gui.py
-# Main window of the Sudoku Solver: events, buttons, solving and step playback
-
 import queue
+import threading
 import pygame
 from core.board import SUPPORTED_SIZES, create_empty_board, copy_board
 from core.validation import is_valid, is_board_valid
@@ -23,7 +21,7 @@ from gui.components import (
 
 ALGORITHMS = ["Backtracking", "GA", "MA"]
 DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
-TIME_LIMIT = 30  # seconds for the algorithm
+TIME_LIMIT = 30
 
 STATUS_TEXT = {
     "solved": "Puzzle solved",
@@ -32,13 +30,13 @@ STATUS_TEXT = {
     "invalid": "The puzzle is invalid",
     "invalid_puzzle": "The puzzle is invalid",
     "timeout": "Time limit reached",
+    "cancelled": "Solving stopped",
     "max_generations": "Maximum number of generations reached",
     "not_available": "This algorithm is not available",
     "error": "An error happened while solving",
     "bad_solution": "The algorithm returned a wrong solution",
 }
 
-# ---------- Button positions (inside the right panel) ----------
 INNER_X = PANEL_X + 16
 INNER_WIDTH = PANEL_WIDTH - 32
 
@@ -56,14 +54,16 @@ resume_rect = pygame.Rect(INNER_X, PANEL_Y + 258, 100, 36)
 reset_rect = pygame.Rect(INNER_X + 108, PANEL_Y + 258, 100, 36)
 clear_rect = pygame.Rect(INNER_X, PANEL_Y + 302, INNER_WIDTH, 36)
 
-# sample buttons (below the message, under the grid)
+slower_rect = pygame.Rect(INNER_X, PANEL_Y + 346, 100, 30)
+faster_rect = pygame.Rect(INNER_X + 108, PANEL_Y + 346, 100, 30)
+skip_rect = pygame.Rect(INNER_X, PANEL_Y + 382, 100, 30)
+compare_rect = pygame.Rect(INNER_X + 108, PANEL_Y + 382, 100, 30)
+
 SAMPLES_Y = GRID_Y + GRID_SIZE + 58
 sample_rects = []
-for i in range(2):
+for i in range(3):
     sample_rects.append(pygame.Rect(GRID_X + 100 + i * 118, SAMPLES_Y, 110, 32))
 
-# ---------- All the changing data of the program ----------
-# mode is one of: "edit", "solving", "playing", "paused", "done"
 state = {
     "mode": "edit",
     "board_size": 9,
@@ -72,8 +72,11 @@ state = {
     "selected_row": -1,
     "selected_col": -1,
     "algorithm": "Backtracking",
-    "sample_index": -1,  # -1 means no sample is loaded
+    "sample_index": -1,
     "result_queue": None,
+    "cancel_event": None,
+    "speed": 1.0,
+    "comparison": [],
     "result": None,
     "steps": [],
     "step_index": 0,
@@ -99,6 +102,8 @@ def set_message(text, color):
 
 def reset_results():
     state["result_queue"] = None
+    state["cancel_event"] = None
+    state["comparison"] = []
     state["result"] = None
     state["steps"] = []
     state["step_index"] = 0
@@ -134,8 +139,7 @@ def change_size(new_size):
 
 def load_sample(index):
     sample = SAMPLE_PUZZLES[state["board_size"]][index]
-    clear_board()  # removes the old board, results, steps and highlight
-    # copies, so editing does not change the original sample
+    clear_board()
     state["board"] = copy_board(sample["board"])
     state["original_board"] = copy_board(sample["board"])
     state["sample_index"] = index
@@ -151,7 +155,7 @@ def enter_number(number):
 
     board = state["board"]
     old_number = board[row][col]
-    board[row][col] = 0  # empty the cell before checking
+    board[row][col] = 0
     if is_valid(board, row, col, number):
         board[row][col] = number
         state["original_board"][row][col] = number
@@ -162,7 +166,6 @@ def enter_number(number):
 
 
 def keep_clues(new_board):
-    # copy of new_board where the original puzzle numbers are put back
     board = copy_board(new_board)
     size = state["board_size"]
     for row in range(size):
@@ -177,24 +180,24 @@ def start_solving():
         set_message("The puzzle has conflicting numbers", ERROR_COLOR)
         return
 
-    # imported here because main.py also imports gui.py
     from main import solve_async
 
     state["result_queue"] = queue.Queue()
     state["mode"] = "solving"
+    state["cancel_event"] = threading.Event()
     state["selected_row"] = -1
     state["selected_col"] = -1
     set_message("Solving...", PRIMARY_BLUE)
 
-    # the algorithm gets a copy, so it cannot change our board
     solve_async(state["algorithm"], copy_board(state["board"]), state["result_queue"],
-                record_steps=True, time_limit=TIME_LIMIT)
+                record_steps=True, time_limit=TIME_LIMIT,
+                cancel_event=state["cancel_event"])
 
 
 def get_message_color(status):
     if status == "solved" or status == "already_solved":
         return SUCCESS_COLOR
-    elif status == "timeout" or status == "max_generations" or status == "not_available":
+    elif status == "cancelled" or status == "timeout" or status == "max_generations" or status == "not_available":
         return WARNING_COLOR
     else:
         return ERROR_COLOR
@@ -205,10 +208,9 @@ def start_playback():
     state["last_step_time"] = pygame.time.get_ticks()
     if state["algorithm"] == "Backtracking":
         state["step_delay"] = 100
-        state["steps_per_tick"] = 1
     else:
         state["step_delay"] = 200
-        state["steps_per_tick"] = 1
+    state["steps_per_tick"] = max(1, len(state["steps"]) // 600)
     set_message("Showing the steps...", PRIMARY_BLUE)
 
 
@@ -216,9 +218,7 @@ def finish_playback():
     result = state["result"]
     solution = result.get("solution")
     if solution is not None:
-        # show the solution if it was solved, or if there were no steps to play
-        if result.get("solved") or len(state["steps"]) == 0:
-            state["board"] = keep_clues(solution)
+        state["board"] = keep_clues(solution)
 
     state["highlight"] = None
     state["mode"] = "done"
@@ -258,13 +258,13 @@ def do_step(step):
         row = step["row"]
         col = step["col"]
         if action == "place" or action == "remove":
-            if state["original_board"][row][col] == 0:  # never change the clues
+            if state["original_board"][row][col] == 0:
                 if action == "place":
                     state["board"][row][col] = step["value"]
                 else:
                     state["board"][row][col] = 0
             state["highlight"] = None
-        else:  # "try" or "backtrack"
+        else:
             state["highlight"] = (row, col)
     else:
         state["board"] = keep_clues(step["board"])
@@ -277,7 +277,7 @@ def play_steps():
         return
 
     now = pygame.time.get_ticks()
-    if now - state["last_step_time"] < state["step_delay"]:
+    if now - state["last_step_time"] < state["step_delay"] / state["speed"]:
         return
     state["last_step_time"] = now
 
@@ -321,8 +321,27 @@ def handle_click(pos):
     if (mode == "playing" or mode == "paused" or mode == "done") and reset_rect.collidepoint(pos):
         reset_board()
 
-    if mode != "solving" and clear_rect.collidepoint(pos):
+    if mode not in ("solving", "comparing") and clear_rect.collidepoint(pos):
         clear_board()
+
+    if mode == "solving" or mode == "comparing":
+        if pause_rect.collidepoint(pos) and state["cancel_event"] is not None:
+            state["cancel_event"].set()
+            set_message("Stopping...", WARNING_COLOR)
+        return
+
+    if slower_rect.collidepoint(pos):
+        state["speed"] = max(0.25, state["speed"] / 2)
+    if faster_rect.collidepoint(pos):
+        state["speed"] = min(8.0, state["speed"] * 2)
+    if mode in ("playing", "paused") and skip_rect.collidepoint(pos):
+        while state["step_index"] < len(state["steps"]):
+            do_step(state["steps"][state["step_index"]])
+            state["step_index"] += 1
+        finish_playback()
+    if mode in ("edit", "done") and compare_rect.collidepoint(pos):
+        compare_all()
+        return
 
     if mode != "solving":
         for i in range(len(sample_rects)):
@@ -349,60 +368,98 @@ def handle_key(event):
             set_message("Only numbers 1 to " + str(state["board_size"]) + " are allowed", WARNING_COLOR)
 
 
+def compare_all():
+    from main import solve
+    if not is_board_valid(state["board"]):
+        set_message(STATUS_TEXT["invalid"], ERROR_COLOR)
+        return
+    puzzle = copy_board(state["original_board"])
+    reset_results()
+    state["board"] = copy_board(puzzle)
+    state["mode"] = "comparing"
+    cancel = state["cancel_event"] = threading.Event()
+    results = state["result_queue"] = queue.Queue()
+
+    def worker():
+        for name in ALGORITHMS:
+            if cancel.is_set():
+                break
+            results.put((name, solve(name, copy_board(puzzle), time_limit=TIME_LIMIT,
+                                     cancel_event=cancel)))
+        results.put(None)
+
+    threading.Thread(target=worker, daemon=True).start()
+    set_message("Comparing the three algorithms...", PRIMARY_BLUE)
+
+
+def check_comparison():
+    while state["mode"] == "comparing" and not state["result_queue"].empty():
+        item = state["result_queue"].get()
+        if item is None:
+            state["mode"] = "done"
+            set_message("Comparison finished", SUCCESS_COLOR)
+            return
+        name, result = item
+        ok = "solved" if result.get("solved") else str(result.get("status"))
+        state["comparison"].append(name + ": " + ok + ", " + str(round(result.get("execution_time") or 0, 3)) + " s")
+        if result.get("solved"):
+            state["board"] = keep_clues(result["solution"])
+
+
+def draw_conflicts(screen):
+    size = state["board_size"]
+    cell = get_cell_size(size)
+    for r in range(size):
+        for c in range(size):
+            value = state["board"][r][c]
+            if value and not state["original_board"][r][c] and not is_valid(state["board"], r, c, value):
+                pygame.draw.rect(screen, ERROR_COLOR, (GRID_X + c * cell + 3, GRID_Y + r * cell + 3, cell - 6, cell - 6), 2)
+
+
+def draw_fitness_graph(screen):
+    result = state["result"]
+    history = ((result or {}).get("metrics") or {}).get("best_fitness_history") or []
+    if len(history) < 2 or state["mode"] == "solving":
+        return
+    area = pygame.Rect(INNER_X, PANEL_Y + 578, INNER_WIDTH, 44)
+    draw_text(screen, "Best fitness per generation", state["small_font"], TEXT_SECONDARY, area.x, area.y - 18)
+    pygame.draw.rect(screen, BORDER_COLOR, area, 1)
+    top = max(1, max(history))
+    points = [(area.x + 2 + i * (area.w - 4) / (len(history) - 1),
+               area.bottom - 3 - value * (area.h - 6) / top) for i, value in enumerate(history)]
+    pygame.draw.lines(screen, PRIMARY_BLUE, False, points, 2)
+
+
 def draw_text(screen, text, font, color, x, y):
     text_surface = font.render(text, True, color)
     screen.blit(text_surface, (x, y))
 
 
 def get_info_lines():
-    size = state["board_size"]
     result = state["result"]
     mode = state["mode"]
-
-    if mode == "edit":
-        status = "ready"
-    elif mode == "done":
+    status = "ready" if mode == "edit" else mode
+    if mode == "done" and result is not None:
         status = str(result.get("status"))
-    else:
-        status = mode
+    lines = ["Status: " + status + "   Speed: " + str(state["speed"]) + "x"]
 
-    lines = []
-    lines.append("Algorithm: " + state["algorithm"])
-    lines.append("Board: " + str(size) + "x" + str(size))
-    lines.append("Status: " + status)
-
+    if state["comparison"]:
+        return lines + state["comparison"]
     if result is not None:
-        execution_time = result.get("execution_time")
-        if execution_time is None:
-            lines.append("Time: -")
-        else:
-            lines.append("Time: " + str(round(execution_time, 3)) + " s")
-
-        iterations = result.get("iterations")
-        if iterations is None:
-            lines.append("Iterations: -")
-        else:
-            lines.append("Iterations: " + str(iterations))
-
-        metrics = result.get("metrics")
-        if metrics is None:
-            metrics = {}
+        lines.append("Time: " + str(round(result.get("execution_time") or 0, 3)) + " s"
+                     + "   Iterations: " + str(result.get("iterations")))
+        metrics = result.get("metrics") or {}
         if metrics.get("backtracks") is not None:
             lines.append("Backtracks: " + str(metrics["backtracks"]))
         if metrics.get("generations") is not None:
             lines.append("Generations: " + str(metrics["generations"]))
-        if metrics.get("fitness_evaluations") is not None:
-            lines.append("Fitness evals: " + str(metrics["fitness_evaluations"]))
+            lines.append("Fitness evals: " + str(metrics.get("fitness_evaluations")))
         local_search = metrics.get("local_search")
         if local_search is not None:
-            lines.append("Local Search calls: " + str(local_search["calls"]))
-            lines.append("LS evaluations: " + str(local_search["evaluations"]))
-            lines.append("LS improvements: " + str(local_search["improvements"]))            
-
+            lines.append("LS calls: " + str(local_search["calls"])
+                         + "   moves: " + str(local_search["improvements"]))
     if state["generation"] is not None:
-        lines.append("Generation: " + str(state["generation"]))
-        lines.append("Fitness: " + str(state["fitness"]))
-
+        lines.append("Shown: gen " + str(state["generation"]) + ", fitness " + str(state["fitness"]))
     return lines
 
 
@@ -416,7 +473,6 @@ def draw_panel(screen):
     pygame.draw.rect(screen, PANEL_COLOR, panel_rect, border_radius=8)
     pygame.draw.rect(screen, BORDER_COLOR, panel_rect, 1, border_radius=8)
 
-    # the selected size / algorithm is blue, the others are gray
     draw_text(screen, "Board size", small_font, TEXT_SECONDARY, INNER_X, PANEL_Y + 12)
     for i in range(len(SUPPORTED_SIZES)):
         size = SUPPORTED_SIZES[i]
@@ -435,18 +491,25 @@ def draw_panel(screen):
     pause_enabled = (mode == "playing")
     resume_enabled = (mode == "paused")
     reset_enabled = (mode == "playing" or mode == "paused" or mode == "done")
-    clear_enabled = (mode != "solving")
+    clear_enabled = (mode not in ("solving", "comparing"))
+    busy = (mode in ("solving", "comparing"))
 
     draw_button(screen, start_rect, "Start", normal_font, start_rect.collidepoint(mouse_pos), start_enabled)
-    draw_button(screen, pause_rect, "Pause", normal_font, pause_rect.collidepoint(mouse_pos), pause_enabled)
+    draw_button(screen, pause_rect, "Stop" if busy else "Pause", normal_font,
+                pause_rect.collidepoint(mouse_pos), pause_enabled or busy)
     draw_button(screen, resume_rect, "Resume", normal_font, resume_rect.collidepoint(mouse_pos), resume_enabled)
     draw_button(screen, reset_rect, "Reset", normal_font, reset_rect.collidepoint(mouse_pos), reset_enabled)
     draw_button(screen, clear_rect, "Clear", normal_font, clear_rect.collidepoint(mouse_pos), clear_enabled)
 
-    y = PANEL_Y + 350
+    playing = (mode in ("playing", "paused"))
+    for rect, label, enabled in ((slower_rect, "Slower", True), (faster_rect, "Faster", True),
+                                 (skip_rect, "Skip", playing), (compare_rect, "Compare", mode in ("edit", "done"))):
+        draw_button(screen, rect, label, normal_font, rect.collidepoint(mouse_pos), enabled)
+
+    y = PANEL_Y + 418
     for line in get_info_lines():
         draw_text(screen, line, small_font, TEXT_PRIMARY, INNER_X, y)
-        y = y + 20
+        y = y + 17
 
 
 def draw_samples(screen):
@@ -454,7 +517,6 @@ def draw_samples(screen):
     normal_font = state["normal_font"]
     draw_text(screen, "Samples", state["small_font"], TEXT_SECONDARY, GRID_X, SAMPLES_Y + 7)
     for i in range(len(sample_rects)):
-        # the loaded sample is blue, the other one is gray
         is_selected = (i == state["sample_index"])
         is_hovered = sample_rects[i].collidepoint(mouse_pos)
         draw_button(screen, sample_rects[i], "Sample " + str(i + 1), normal_font, is_hovered, is_selected)
@@ -472,9 +534,12 @@ def draw_everything(screen):
         draw_selected_cell(screen, state["selected_row"], state["selected_col"], size)
     draw_grid(screen, size)
     draw_numbers(screen, state["board"], state["original_board"], size, state["number_font"])
+    if state["algorithm"] != "Backtracking" and state["mode"] in ("playing", "paused", "done"):
+        draw_conflicts(screen)
 
     draw_panel(screen)
     draw_samples(screen)
+    draw_fitness_graph(screen)
 
     message = state["message"]
     if len(message) > 70:
@@ -504,6 +569,7 @@ def run():
                 handle_key(event)
 
         check_queue()
+        check_comparison()
         play_steps()
         draw_everything(screen)
         pygame.display.flip()
